@@ -14,24 +14,29 @@ def load_sales():
     print("Исходная таблица", raw.shape)
     print(pd.DataFrame({"Тип": raw.dtypes, "Пропуски": raw.isna().sum()}))
     print("Полные совпадения", raw.duplicated().sum())
-    for sample in [raw, raw.drop_duplicates()]:
+    unique = raw.drop_duplicates()
+    for sample in [raw, unique]:
         domestic = sample[sample["Регион"] != "ЭКСПОРТ"]
         center = domestic["Компания"].str.strip().replace(COMPANIES).eq(CENTER)
         units = domestic["Количество"]
         print(
             f"До удаления полей, {len(sample)} строк, доля центра {units[center].sum() / units.sum():.2%}"
         )
-    sales = raw.drop(
-        columns=[
-            "Наименование дилерского центра",
-            "Форма расчета",
-            "Сегмент",
-            "Сегментация Eng",
-            "Локализация производства",
-            "Тип клиента",
-            "Модификация",
-        ]
-    ).rename(
+    excluded = [
+        "Наименование дилерского центра",
+        "Форма расчета",
+        "Сегмент",
+        "Сегментация Eng",
+        "Локализация производства",
+        "Тип клиента",
+        "Модификация",
+    ]
+    keys = raw.columns.difference(excluded).tolist()
+    dealers = unique.groupby(keys, dropna=False)["Наименование дилерского центра"].transform(
+        "nunique"
+    )
+    print("Строки в группах с разными дилерами", dealers.gt(1).sum())
+    sales = raw.drop(columns=excluded).rename(
         columns={
             "Год": "year",
             "Месяц": "month",
@@ -218,8 +223,13 @@ def explore(market):
     )
     bands.value_counts(sort=False).plot.bar(ax=price, rot=25, color="#236488")
     price.set(title="Цена, тыс. долларов", xlabel="")
-    engine.hist(cars.engine_l.dropna(), bins=range(15), color="#236488", edgecolor="white")
-    engine.set_title("Объём двигателя, л")
+    engines = pd.cut(
+        cars.engine_l,
+        [0, 1.5, 1.6, 1.8, 2, 2.5, 3, 4, float("inf")],
+        labels=["≤1,5", "1,5–1,6", "1,6–1,8", "1,8–2", "2–2,5", "2,5–3", "3–4", ">4"],
+    )
+    engines.value_counts(sort=False).plot.bar(ax=engine, rot=25, color="#236488")
+    engine.set(title="Объём двигателя, л", xlabel="")
     counts = cars.production_year.value_counts().sort_index()
     year.bar(counts.index.astype(str), counts, color="#236488")
     year.set_title("Год выпуска")
@@ -252,6 +262,9 @@ def compare(market):
     print(kpi.to_string(float_format="{:,.2f}".format))
     print("Доля в продажах и выручке, %", (100 * kpi[CENTER] / kpi["Рынок"]).iloc[:2])
     print(volumes(center, "model"))
+    polo = center[center.brand.eq("Volkswagen") & center.model.eq("Polo")]
+    print(f"Доля Polo в продажах центра {polo.quantity.sum() / center.quantity.sum():.1%}")
+    print(f"Доля Polo в выручке центра {polo.total_usd.sum() / center.total_usd.sum():.1%}")
     print(center.groupby("brand").total_usd.sum() / center.total_usd.sum())
     print(
         market[market.brand == "Volkswagen"]
